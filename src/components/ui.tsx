@@ -52,10 +52,12 @@ export function StatCard({
 }) {
   return (
     <div
-      className={`rounded-2xl p-5 text-white shadow-[0_4px_14px_rgba(10,15,56,0.20)] ${STAT_GRADIENTS[tone]}`}
+      className={`rounded-2xl p-4 text-white shadow-[0_4px_14px_rgba(10,15,56,0.20)] sm:p-5 ${STAT_GRADIENTS[tone]}`}
     >
       <p className="text-xs font-semibold uppercase tracking-wide text-white/85">{label}</p>
-      <p className="mt-1 text-3xl font-bold text-white">{value}</p>
+      {/* Angka mengecil otomatis di layar kecil (clamp mengikuti lebar layar),
+          jadi nilai panjang tidak pernah keluar dari kartu di HP. */}
+      <p className="mt-1 text-[clamp(1rem,5vw,1.875rem)] leading-tight font-bold break-words text-white">{value}</p>
       {sub && <p className="mt-0.5 text-xs text-white/85">{sub}</p>}
     </div>
   );
