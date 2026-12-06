@@ -1,0 +1,233 @@
+"use client";
+
+import { useState } from "react";
+import type { Applicant, InterviewRow } from "@/lib/data";
+import { waChatLink } from "@/lib/data";
+import {
+  advanceStage,
+  recordInterviewResult,
+  saveDecision,
+  scheduleInterview,
+  type AdvanceTarget,
+} from "@/app/actions";
+
+/**
+ * Keputusan & tahapan HRD di halaman detail. Semua tersimpan di database
+ * Neon (Server Action) — tidak ada lagi localStorage. Alasan "Tidak
+ * Dilanjutkan" wajib; jadwal wawancara wajib berisi tanggal, jam, alamat.
+ */
+export default function DetailActions({
+  applicant,
+  interviews,
+  dbConnected,
+}: {
+  applicant: Applicant;
+  interviews: InterviewRow[];
+  dbConnected: boolean;
+}) {
+  const [decision, setDecision] = useState<string>(
+    ["tes_wa", "wawancara", "percobaan", "kontrak", "dipilih"].includes(applicant.status)
+      ? "lanjut"
+      : applicant.status === "cadangan"
+        ? "cadangan"
+        : applicant.status === "gugur"
+          ? "tidak"
+          : "",
+  );
+  const [reason, setReason] = useState(applicant.dropReason ?? "");
+  const [saved, setSaved] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const [tanggal, setTanggal] = useState("");
+  const [jam, setJam] = useState("10:00");
+  const [alamat, setAlamat] = useState("PT Inpack Solution, Surabaya");
+  const [jadwalCatatan, setJadwalCatatan] = useState("");
+  const [waDraft, setWaDraft] = useState("");
+  const [hasilCatatan, setHasilCatatan] = useState("");
+
+  const latestInterview = interviews[interviews.length - 1];
+  const status = applicant.status;
+
+  async function run(fn: () => Promise<{ ok: boolean; error?: string; waDraft?: string }>, okMsg: string) {
+    setError("");
+    setSaved("");
+    setBusy(true);
+    const res = await fn();
+    setBusy(false);
+    if (res.ok) {
+      setSaved(okMsg);
+      if (res.waDraft) setWaDraft(res.waDraft);
+      setTimeout(() => window.location.reload(), 900);
+    } else {
+      setError(res.error ?? "Gagal menyimpan.");
+    }
+  }
+
+  async function save(next: string) {
+    if (next === "tidak" && !reason.trim()) {
+      setError("Alasan 'Tidak Dilanjutkan' wajib diisi sebelum menyimpan.");
+      return;
+    }
+    setDecision(next);
+    await run(
+      () => saveDecision(applicant.id, next as "lanjut" | "cadangan" | "tidak", next === "tidak" ? reason : ""),
+      next === "lanjut"
+        ? "Keputusan tersimpan di database — kandidat masuk antrean Screening, terlihat di semua perangkat."
+        : next === "cadangan"
+          ? "Keputusan tersimpan di database — kandidat masuk daftar Cadangan."
+          : "Keputusan tersimpan di database — kandidat ditandai Tidak Dilanjutkan.",
+    );
+  }
+
+  async function advance(target: AdvanceTarget, label: string) {
+    await run(() => advanceStage(applicant.id, target), `Tersimpan — kandidat lanjut ke ${label}.`);
+  }
+
+  async function schedule() {
+    await run(
+      () => scheduleInterview(applicant.id, { tanggal, jam, alamat, catatan: jadwalCatatan }),
+      "Wawancara dijadwalkan dan status kandidat menjadi Wawancara.",
+    );
+  }
+
+  async function recordResult(hasil: "lolos" | "tidak") {
+    if (!latestInterview) return;
+    await run(
+      () => recordInterviewResult(latestInterview.id, applicant.id, hasil, hasilCatatan),
+      `Hasil wawancara tercatat: ${hasil === "lolos" ? "Lolos" : "Tidak lolos"}.`,
+    );
+  }
+
+  const disabled = busy || !dbConnected;
+
+  return (
+    <div className="space-y-4">
+      {!dbConnected && (
+        <p className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Mode arsip — database belum terhubung, jadi keputusan dan jadwal tidak bisa disimpan.
+        </p>
+      )}
+
+      <div>
+        <p className="text-sm font-bold">Keputusan HRD</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          <button type="button" disabled={disabled} onClick={() => save("lanjut")} className={`rounded-full px-4 py-2 text-sm font-bold disabled:opacity-50 ${decision === "lanjut" ? "bg-emerald-700 text-white" : "border border-line bg-white"}`}>
+            Lanjut ke Screening
+          </button>
+          <button type="button" disabled={disabled} onClick={() => save("cadangan")} className={`rounded-full px-4 py-2 text-sm font-bold disabled:opacity-50 ${decision === "cadangan" ? "bg-amber-600 text-white" : "border border-line bg-white"}`}>
+            Cadangan
+          </button>
+          <button type="button" disabled={disabled} onClick={() => save("tidak")} className={`rounded-full px-4 py-2 text-sm font-bold disabled:opacity-50 ${decision === "tidak" ? "bg-red-700 text-white" : "border border-line bg-white"}`}>
+            Tidak Dilanjutkan
+          </button>
+        </div>
+        {decision === "tidak" && (
+          <label className="mt-2 block text-sm font-semibold">
+            Alasan tidak dilanjutkan (wajib)
+            <input
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Contoh: Tidak memenuhi SIM C untuk Gudang"
+              className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 font-normal"
+            />
+          </label>
+        )}
+      </div>
+
+      {(status === "tes_wa" || status === "layak" || status === "wawancara") && (
+        <div className="rounded-xl bg-ivory p-3">
+          <p className="text-sm font-bold">Jadwalkan Wawancara</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            <label className="text-xs font-semibold">
+              Tanggal
+              <input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold">
+              Jam
+              <input type="time" value={jam} onChange={(e) => setJam(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal" />
+            </label>
+          </div>
+          <label className="mt-2 block text-xs font-semibold">
+            Alamat wawancara
+            <input value={alamat} onChange={(e) => setAlamat(e.target.value)} className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal" />
+          </label>
+          <label className="mt-2 block text-xs font-semibold">
+            Catatan (opsional)
+            <input value={jadwalCatatan} onChange={(e) => setJadwalCatatan(e.target.value)} placeholder="Mis. bawa CV asli" className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal" />
+          </label>
+          <button type="button" disabled={disabled} onClick={schedule} className="mt-2 rounded-xl bg-blue-800 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
+            Simpan Jadwal Wawancara
+          </button>
+          {waDraft && (
+            <div className="mt-2 rounded-lg bg-white p-3 text-xs leading-relaxed">
+              <p className="font-bold">Draf undangan WA:</p>
+              <p className="mt-1">“{waDraft}”</p>
+              <a
+                href={waChatLink(applicant, waDraft)}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-2 inline-block rounded-full bg-charcoal px-3 py-1.5 text-xs font-bold text-white"
+              >
+                Kirim Undangan via WA →
+              </a>
+            </div>
+          )}
+        </div>
+      )}
+
+      {latestInterview && latestInterview.hasil === "belum dinilai" && status === "wawancara" && (
+        <div className="rounded-xl bg-ivory p-3">
+          <p className="text-sm font-bold">Hasil Wawancara</p>
+          <p className="text-xs text-muted">
+            Jadwal: {latestInterview.tanggal} pukul {latestInterview.jam} — {latestInterview.alamat}
+          </p>
+          <input
+            value={hasilCatatan}
+            onChange={(e) => setHasilCatatan(e.target.value)}
+            placeholder="Catatan hasil wawancara…"
+            className="mt-2 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm"
+          />
+          <div className="mt-2 flex gap-2">
+            <button type="button" disabled={disabled} onClick={() => recordResult("lolos")} className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              Lolos Wawancara
+            </button>
+            <button type="button" disabled={disabled} onClick={() => recordResult("tidak")} className="rounded-full bg-red-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              Tidak Lolos
+            </button>
+          </div>
+        </div>
+      )}
+
+      {status === "wawancara" && (
+        <button type="button" disabled={disabled} onClick={() => advance("percobaan", "Masa Percobaan")} className="rounded-xl bg-blue-800 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
+          Lanjut ke Masa Percobaan →
+        </button>
+      )}
+      {status === "percobaan" && (
+        <button type="button" disabled={disabled} onClick={() => advance("kontrak", "Kontrak Kerja")} className="rounded-xl bg-blue-800 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-50">
+          Lanjut ke Kontrak Kerja →
+        </button>
+      )}
+      {status === "kontrak" && (
+        <button type="button" disabled={disabled} onClick={() => advance("dipilih", "Dipilih")} className="rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-50">
+          Tandai Dipilih (Kontrak Ditandatangani) ✓
+        </button>
+      )}
+
+      {error && <p className="text-sm font-semibold text-red-700">{error}</p>}
+      {saved && <p className="text-sm font-semibold text-emerald-700">{saved}</p>}
+      {busy && <p className="text-sm text-muted">Menyimpan…</p>}
+      <div>
+        <a
+          href={waChatLink(applicant, "Apakah Anda masih berminat dan bisa hadir untuk tahap berikutnya?")}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-block rounded-full bg-charcoal px-4 py-2 text-sm font-bold text-white"
+        >
+          Chat WhatsApp Pelamar
+        </a>
+      </div>
+    </div>
+  );
+}

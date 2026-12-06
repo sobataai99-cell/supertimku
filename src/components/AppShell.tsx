@@ -1,0 +1,305 @@
+"use client";
+
+import { Suspense, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { logoutAction } from "@/app/actions";
+import type { SessionUser } from "@/lib/auth";
+
+const NAV = [
+  {
+    href: "/",
+    label: "Dashboard",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
+        <rect x="3" y="3" width="7" height="9" rx="1.5" />
+        <rect x="14" y="3" width="7" height="5" rx="1.5" />
+        <rect x="14" y="12" width="7" height="9" rx="1.5" />
+        <rect x="3" y="16" width="7" height="5" rx="1.5" />
+      </svg>
+    ),
+  },
+  {
+    href: "/pelamar",
+    label: "Data Pelamar",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
+        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+        <circle cx="9" cy="7" r="4" />
+        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+      </svg>
+    ),
+  },
+  {
+    href: "/screening",
+    label: "Screening",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
+        <path d="M9 11l3 3L22 4" />
+        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+      </svg>
+    ),
+  },
+  {
+    href: "/riwayat",
+    label: "Riwayat Keputusan",
+    icon: (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
+        <path d="M3 3v5h5" />
+        <path d="M3.05 13a9 9 0 1 0 .5-5" />
+        <path d="M12 7v5l3 3" />
+      </svg>
+    ),
+  },
+];
+
+function isActive(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function NavLinks({ pathname, collapsed, onNavigate }: { pathname: string; collapsed?: boolean; onNavigate?: () => void }) {
+  return (
+    <nav className="flex flex-col gap-1 px-3" aria-label="Menu utama">
+      {NAV.map((n) => {
+        const active = isActive(pathname, n.href);
+        return (
+          <Link
+            key={n.href}
+            href={n.href}
+            onClick={onNavigate}
+            title={n.label}
+            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
+              active
+                ? "bg-blue-800 text-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
+                : "text-blue-100 hover:bg-blue-900/60 hover:text-white"
+            } ${collapsed ? "justify-center px-2" : ""}`}
+          >
+            {n.icon}
+            {!collapsed && <span>{n.label}</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function NavLinksLive({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  const pathname = usePathname();
+  return <NavLinks pathname={pathname} collapsed={collapsed} onNavigate={onNavigate} />;
+}
+
+function NavLinksSuspense({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  return (
+    <Suspense fallback={<NavLinks pathname="" collapsed={collapsed} onNavigate={onNavigate} />}>
+      <NavLinksLive collapsed={collapsed} onNavigate={onNavigate} />
+    </Suspense>
+  );
+}
+
+function BrandRow({ collapsed }: { collapsed?: boolean }) {
+  return (
+    <Link href="/" className={`flex items-center gap-3 px-4 py-4 ${collapsed ? "justify-center px-2" : ""}`}>
+      <img
+        src="/logo-icon.png"
+        alt="Logo SuperTimKu"
+        className="h-10 w-10 shrink-0 rounded-xl bg-white object-cover p-0.5"
+      />
+      {!collapsed && (
+        <span>
+          <span className="block text-base font-bold tracking-tight text-white">SuperTimKu</span>
+          <span className="block text-xs text-blue-200">Inpack Solution</span>
+        </span>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * Blok brand Rancang Alur — PALING BAWAH sidebar, di bawah tombol
+ * "Ciutkan menu" (aturan branding terbaru). Logo lockup lengkap di
+ * dalam kotak putih kecil yang rapat (w-[140px]).
+ */
+function BrandFooter({ collapsed }: { collapsed?: boolean }) {
+  if (collapsed) return null;
+  return (
+    <div className="border-t border-white/15 px-4 pt-2 pb-4 text-center">
+      <p className="text-[11px] leading-tight text-blue-300/70">by</p>
+      <div className="mx-auto mt-1 w-[140px] rounded-xl bg-white p-1.5">
+        <img src="/rancang-alur.png" alt="RancangAlur" className="h-auto w-full" />
+      </div>
+      <p className="mt-1.5 text-[11px] font-medium leading-tight text-blue-200">Rancang Sistem Sesuai Alurmu</p>
+    </div>
+  );
+}
+
+function UserBox({ user, collapsed }: { user: SessionUser | null; collapsed?: boolean }) {
+  if (collapsed || !user) return null;
+  const roleLabel = user.role === "owner" ? "Owner" : user.role === "hrd" ? "HRD / Admin" : "Karyawan";
+  return (
+    <div className="mx-3 mt-4 rounded-xl border border-blue-800/60 bg-blue-950/70 px-3 py-2 text-xs font-semibold text-blue-100">
+      Masuk sebagai: {user.nama} ({roleLabel})
+      <form action={logoutAction} className="mt-1">
+        <button type="submit" className="text-[11px] font-bold text-blue-300 underline hover:text-white">
+          Keluar
+        </button>
+      </form>
+    </div>
+  );
+}
+
+export default function AppShell({
+  children,
+  user,
+  dbConnected,
+}: {
+  children: React.ReactNode;
+  user: SessionUser | null;
+  dbConnected: boolean;
+}) {
+  // usePathname() di dalam AppShellInner dibungkus Suspense supaya shell
+  // tetap bisa diprerender (Next.js 16 + cacheComponents).
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-full">
+          <main className="mx-auto w-full max-w-6xl px-4 py-8">{children}</main>
+        </div>
+      }
+    >
+      <AppShellInner user={user} dbConnected={dbConnected}>
+        {children}
+      </AppShellInner>
+    </Suspense>
+  );
+}
+
+function AppShellInner({
+  children,
+  user,
+  dbConnected,
+}: {
+  children: React.ReactNode;
+  user: SessionUser | null;
+  dbConnected: boolean;
+}) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const pathname = usePathname();
+
+  // Halaman login tampil tanpa sidebar (layar masuk saja).
+  if (pathname === "/login") {
+    return (
+      <div className="min-h-full">
+        <main className="mx-auto w-full max-w-md px-4 py-10">{children}</main>
+      </div>
+    );
+  }
+
+  const sidebarBody = (isDrawer: boolean) => (
+    <div className="flex h-full flex-col">
+      <BrandRow collapsed={isDrawer ? false : collapsed} />
+      <div className="border-t border-blue-900/60" />
+      <div className="mt-3 flex-1 overflow-y-auto">
+        <NavLinksSuspense
+          collapsed={isDrawer ? false : collapsed}
+          onNavigate={isDrawer ? () => setDrawerOpen(false) : undefined}
+        />
+        <UserBox user={user} collapsed={isDrawer ? false : collapsed} />
+      </div>
+      {/* Ciutkan menu — DI ATAS blok brand (aturan terbaru). */}
+      {!isDrawer && (
+        <div className="border-t border-white/15 p-3">
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            className="w-full rounded-xl px-3 py-2 text-left text-xs font-semibold text-blue-300/70 hover:bg-white/10 hover:text-white"
+            aria-label={collapsed ? "Perlebar menu" : "Ciutkan menu"}
+          >
+            {collapsed ? "»" : "« Ciutkan menu"}
+          </button>
+        </div>
+      )}
+      <BrandFooter collapsed={isDrawer ? false : collapsed} />
+    </div>
+  );
+
+  return (
+    <div className="min-h-full">
+      {/* Sidebar desktop — gradien navy seperti ERP 4 Pilar / OperationKu */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 hidden flex-col bg-gradient-to-b from-[#0a0f38] to-[#141a52] transition-all lg:flex ${
+          collapsed ? "w-20" : "w-64"
+        }`}
+      >
+        {sidebarBody(false)}
+      </aside>
+
+      {/* Drawer HP */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-[#0a0f38]/60" onClick={() => setDrawerOpen(false)} aria-hidden />
+          <aside className="absolute inset-y-0 left-0 flex w-72 flex-col bg-gradient-to-b from-[#0a0f38] to-[#141a52]">
+            <div className="flex justify-end p-2">
+              <button
+                type="button"
+                onClick={() => setDrawerOpen(false)}
+                aria-label="Tutup menu"
+                className="rounded-lg px-3 py-2 text-lg text-blue-300/80 hover:text-white"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="h-[calc(100%-3rem)]">{sidebarBody(true)}</div>
+          </aside>
+        </div>
+      )}
+
+      {/* Bar atas HP */}
+      <header className="sticky top-0 z-40 flex items-center gap-3 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur lg:hidden">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700"
+          aria-label="Buka menu"
+        >
+          ☰
+        </button>
+        <img src="/logo-icon.png" alt="Logo SuperTimKu" className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover p-0.5" />
+        <div className="min-w-0">
+          <p className="truncate text-base font-bold text-[#0a0f38]">SuperTimKu</p>
+          <p className="truncate text-xs text-slate-500">Inpack Solution — Rekrutmen &amp; HRD</p>
+        </div>
+        {user && (
+          <span className="ml-auto shrink-0 rounded-full bg-blue-800 px-3 py-1 text-xs font-semibold text-white">
+            {user.nama}
+          </span>
+        )}
+      </header>
+
+      {/* Konten */}
+      <div className={`transition-all ${collapsed ? "lg:pl-20" : "lg:pl-64"}`}>
+        <main className="mx-auto w-full max-w-6xl px-4 py-8">
+          {!dbConnected && (
+            <div className="mb-6 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-relaxed text-amber-900">
+              <strong>Mode arsip — database belum terhubung.</strong> Yang tampil di
+              bawah ini adalah arsip 29 pelamar (salinan Sheet {`30 Nov 2026`}),
+              bukan data terbaru. Login dan semua perubahan dimatikan sampai
+              DATABASE_URL diisi dan akun di-seed (lihat DEPLOY_NOTES.md).
+              Keputusan baru dari Form tidak akan masuk sampai sinkronisasi
+              Sheet diaktifkan.
+            </div>
+          )}
+          {children}
+        </main>
+        <footer className="mx-auto w-full max-w-6xl px-4 pb-8 text-xs text-slate-500">
+          <p>
+            SuperTimKu — data dari Google Form “Lamaran Inpack Solution - SuperTim” → Sheet
+            “SuperTim - Lamaran Inpack Solution”. WA Bisnis: +62 896-7171-2020.
+          </p>
+        </footer>
+      </div>
+    </div>
+  );
+}
