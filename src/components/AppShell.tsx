@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
@@ -158,6 +158,22 @@ export default function AppShell({
   user: SessionUser | null;
   dbConnected: boolean;
 }) {
+  // Info pengguna diambil dari /api/me setelah halaman dimuat — layout root
+  // harus tetap statis (tidak boleh membaca sesi), jadi badge "Masuk sebagai"
+  // diisi dari sini. Prop `user` dari server selalu null.
+  const [me, setMe] = useState<SessionUser | null>(user);
+  useEffect(() => {
+    let aktif = true;
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (aktif && d && d.user) setMe(d.user);
+      })
+      .catch(() => {});
+    return () => {
+      aktif = false;
+    };
+  }, []);
   // usePathname() di dalam AppShellInner dibungkus Suspense supaya shell
   // tetap bisa diprerender (Next.js 16 + cacheComponents).
   return (
@@ -168,7 +184,7 @@ export default function AppShell({
         </div>
       }
     >
-      <AppShellInner user={user} dbConnected={dbConnected}>
+      <AppShellInner user={me} dbConnected={dbConnected}>
         {children}
       </AppShellInner>
     </Suspense>
