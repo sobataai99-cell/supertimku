@@ -1,40 +1,39 @@
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { verifyPin } from "@/lib/pin";
+import { verifyPin, createSession } from "@/lib/auth";
 import { eq } from "drizzle-orm";
 
 /**
- * RUTE DIAGNOSTIK SEMENTARA — meniru langkah login satu per satu
- * (pilih user → verifikasi PIN salah → buat+hapus sesi) untuk mencari
- * langkah mana yang melempar "Connection closed". HAPUS setelah ketemu.
+ * RUTE DIAGNOSTIK SEMENTARA — uji createSession persis seperti loginAction,
+ * dan uji verifyPin dengan PIN yang dikirim lewat header x-test-pin
+ * (PIN tidak pernah ditulis ke log/respons). HAPUS setelah ketemu.
  */
-export async function GET() {
+export async function GET(req: Request) {
   const out: Record<string, unknown> = {};
   try {
     if (!db) return Response.json({ ok: false, error: "no db" });
-    // Langkah 1: pilih user seperti loginAction
+    const rows = await db.select().from(schema.users).where(eq(schema.users.username, "amir")).limit(1);
+    if (rows.length === 0) return Response.json({ ok: false, error: "user amir tidak ada" });
+    // Langkah A: createSession persis seperti loginAction
     try {
-      const rows = await db.select().from(schema.users).where(eq(schema.users.username, "amir")).limit(1);
-      out.step1_select_user = { ok: true, found: rows.length, username: rows[0]?.username ?? null };
-      // Langkah 2: verifyPin dengan PIN salah (harus false, bukan throw)
-      try {
-        const good = await verifyPin("000000", rows[0].pinHash);
-        out.step2_verify_wrong_pin = { ok: true, result: good };
-      } catch (e: any) {
-        out.step2_verify_wrong_pin = { ok: false, error: String(e?.message ?? e), name: e?.name };
-      }
-      // Langkah 3: buat sesi lalu hapus (seperti createSession)
-      try {
-        const token = "debug-" + Math.random().toString(36).slice(2);
-        const expiresAt = new Date(Date.now() + 60000);
-        await db.insert(schema.userSessions).values({ token, userId: rows[0].id, expiresAt });
-        await db.delete(schema.userSessions).where(eq(schema.userSessions.token, token));
-        out.step3_insert_delete_session = { ok: true };
-      } catch (e: any) {
-        out.step3_insert_delete_session = { ok: false, error: String(e?.message ?? e), name: e?.name, cause: String(e?.cause?.message ?? "") };
-      }
+      const token = await createSession(rows[0].id);
+      const found = await db.select().from(schema.userSessions).where(eq(schema.userSessions.token, token)).limit(1);
+      await db.delete(schema.userSessions).where(eq(schema.userSessions.token, token));
+      out.stepA_createSession = { ok: true, sessionRowCreated: found.length === 1 };
     } catch (e: any) {
-      out.step1_select_user = { ok: false, error: String(e?.message ?? e), name: e?.name, cause: String(e?.cause?.message ?? ""), sourceError: String(e?.sourceError?.message ?? "") };
+      out.stepA_createSession = { ok: false, error: String(e?.message ?? e), name: e?.name, cause: String(e?.cause?.message ?? "") };
+    }
+    // Langkah B: verifyPin dengan PIN dari header (tidak pernah di-echo)
+    const pin = req.headers.get("x-test-pin");
+    if (pin) {
+      try {
+        const good = await verifyPin(pin, rows[0].pinHash);
+        out.stepB_verifyPin = { ok: true, result: good };
+      } catch (e: any) {
+        out.stepB_verifyPin = { ok: false, error: String(e?.message ?? e), name: e?.name };
+      }
+    } else {
+      out.stepB_verifyPin = { ok: false, error: "header x-test-pin tidak ada" };
     }
     return Response.json({ ok: true, ...out });
   } catch (e: any) {
