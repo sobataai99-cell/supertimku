@@ -6,52 +6,105 @@ import { usePathname } from "next/navigation";
 import { logoutAction } from "@/app/actions";
 import type { SessionUser } from "@/lib/auth";
 
+/**
+ * Simbol menu (aturan tetap 2026-12-14): tiap menu sidebar bersimbol yang
+ * mewakili maknanya, BUKAN ubin huruf singkatan — saat menu diciutkan hanya
+ * simbol yang tampil, jadi harus tetap dikenali (+ title/tooltip nama menu).
+ * lucide-react belum jadi dependensi SuperTimKu, jadi dipakai SVG inline
+ * gaya Lucide (viewBox 24, stroke 2, round caps/joins), set yang sama antar
+ * aplikasi Rancang Alur. Pemetaan: Dashboard=LayoutDashboard,
+ * Data Pelamar=Users, Screening=ClipboardCheck,
+ * Riwayat Keputusan=History.
+ *
+ * Pengaturan (aturan tetap 2026-12-14): SuperTimKu saat ini TIDAK punya
+ * bagian/halaman Pengaturan di sidebar (menu datar 4 item, tanpa sub-menu),
+ * jadi tidak ada menu Pengaturan yang dibuat-buat. Bila kelak halaman
+ * pengaturan ditambah, ia wajib masuk sebagai satu menu berpanah
+ * (▸ tertutup, ▾ terbuka, seluruh baris tombol toggle termasuk saat aktif)
+ * dengan item-itemnya sebagai sub-menu, bukan label bagian yang selalu
+ * terbuka. Visibilitas menu per role tidak diubah oleh aturan ini.
+ */
+const ICON_PATHS: Record<string, React.ReactNode> = {
+  LayoutDashboard: (
+    <>
+      <rect width="7" height="9" x="3" y="3" rx="1" />
+      <rect width="7" height="5" x="14" y="3" rx="1" />
+      <rect width="7" height="9" x="14" y="12" rx="1" />
+      <rect width="7" height="5" x="3" y="16" rx="1" />
+    </>
+  ),
+  Users: (
+    <>
+      <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+      <circle cx="9" cy="7" r="4" />
+      <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+    </>
+  ),
+  ClipboardCheck: (
+    <>
+      <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+      <path d="m9 14 2 2 4-4" />
+    </>
+  ),
+  History: (
+    <>
+      <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+      <path d="M3 3v5h5" />
+      <path d="M12 7v5l4 2" />
+    </>
+  ),
+  Menu: (
+    <>
+      <line x1="4" x2="20" y1="6" y2="6" />
+      <line x1="4" x2="20" y1="12" y2="12" />
+      <line x1="4" x2="20" y1="18" y2="18" />
+    </>
+  ),
+  X: (
+    <>
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </>
+  ),
+  ChevronsLeft: (
+    <>
+      <path d="m11 17-5-5 5-5" />
+      <path d="m18 17-5-5 5-5" />
+    </>
+  ),
+  ChevronsRight: (
+    <>
+      <path d="m6 17 5-5-5-5" />
+      <path d="m13 17 5-5-5-5" />
+    </>
+  ),
+};
+
+function MenuIcon({ name, className = "h-5 w-5 shrink-0" }: { name: string; className?: string }) {
+  return (
+    <svg
+      data-menu-icon={name}
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {ICON_PATHS[name]}
+    </svg>
+  );
+}
+
 const NAV = [
-  {
-    href: "/",
-    label: "Dashboard",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
-        <rect x="3" y="3" width="7" height="9" rx="1.5" />
-        <rect x="14" y="3" width="7" height="5" rx="1.5" />
-        <rect x="14" y="12" width="7" height="9" rx="1.5" />
-        <rect x="3" y="16" width="7" height="5" rx="1.5" />
-      </svg>
-    ),
-  },
-  {
-    href: "/pelamar",
-    label: "Data Pelamar",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
-        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    ),
-  },
-  {
-    href: "/screening",
-    label: "Screening",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
-        <path d="M9 11l3 3L22 4" />
-        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-      </svg>
-    ),
-  },
-  {
-    href: "/riwayat",
-    label: "Riwayat Keputusan",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5 shrink-0" aria-hidden>
-        <path d="M3 3v5h5" />
-        <path d="M3.05 13a9 9 0 1 0 .5-5" />
-        <path d="M12 7v5l3 3" />
-      </svg>
-    ),
-  },
+  { href: "/", label: "Dashboard", icon: "LayoutDashboard" },
+  { href: "/pelamar", label: "Data Pelamar", icon: "Users" },
+  { href: "/screening", label: "Screening", icon: "ClipboardCheck" },
+  { href: "/riwayat", label: "Riwayat Keputusan", icon: "History" },
 ];
 
 function isActive(pathname: string, href: string) {
@@ -70,13 +123,14 @@ function NavLinks({ pathname, collapsed, onNavigate }: { pathname: string; colla
             href={n.href}
             onClick={onNavigate}
             title={n.label}
+            aria-label={collapsed ? n.label : undefined}
             className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
               active
                 ? "bg-blue-800 text-white shadow-[0_2px_8px_rgba(0,0,0,0.35)]"
                 : "text-blue-100 hover:bg-blue-900/60 hover:text-white"
             } ${collapsed ? "justify-center px-2" : ""}`}
           >
-            {n.icon}
+            <MenuIcon name={n.icon} />
             {!collapsed && <span>{n.label}</span>}
           </Link>
         );
@@ -100,7 +154,12 @@ function NavLinksSuspense({ collapsed, onNavigate }: { collapsed?: boolean; onNa
 
 function BrandRow({ collapsed }: { collapsed?: boolean }) {
   return (
-    <Link href="/" className={`flex items-center gap-3 px-4 py-4 ${collapsed ? "justify-center px-2" : ""}`}>
+    <Link
+      href="/"
+      title={collapsed ? "SuperTimKu — Dashboard" : undefined}
+      aria-label={collapsed ? "SuperTimKu — Dashboard" : undefined}
+      className={`flex items-center gap-3 px-4 py-4 ${collapsed ? "justify-center px-2" : ""}`}
+    >
       <img
         src="/logo-icon.png"
         alt="Logo SuperTimKu"
@@ -230,10 +289,14 @@ function AppShellInner({
           <button
             type="button"
             onClick={() => setCollapsed((c) => !c)}
-            className="w-full rounded-xl px-3 py-2 text-left text-xs font-semibold text-blue-300/70 hover:bg-white/10 hover:text-white"
+            className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-blue-300/70 hover:bg-white/10 hover:text-white ${
+              collapsed ? "justify-center px-2" : "text-left"
+            }`}
             aria-label={collapsed ? "Perlebar menu" : "Ciutkan menu"}
+            title={collapsed ? "Perlebar menu" : "Ciutkan menu"}
           >
-            {collapsed ? "»" : "« Ciutkan menu"}
+            <MenuIcon name={collapsed ? "ChevronsRight" : "ChevronsLeft"} className="h-4 w-4 shrink-0" />
+            {!collapsed && <span>Ciutkan menu</span>}
           </button>
         </div>
       )}
@@ -262,9 +325,9 @@ function AppShellInner({
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="Tutup menu"
-                className="rounded-lg px-3 py-2 text-lg text-blue-300/80 hover:text-white"
+                className="rounded-lg px-3 py-2 text-blue-300/80 hover:text-white"
               >
-                ✕
+                <MenuIcon name="X" />
               </button>
             </div>
             <div className="h-[calc(100%-3rem)]">{sidebarBody(true)}</div>
@@ -277,10 +340,10 @@ function AppShellInner({
         <button
           type="button"
           onClick={() => setDrawerOpen(true)}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-bold text-slate-700"
+          className="rounded-lg border border-slate-300 px-3 py-1.5 text-slate-700"
           aria-label="Buka menu"
         >
-          ☰
+          <MenuIcon name="Menu" />
         </button>
         <img src="/logo-icon.png" alt="Logo SuperTimKu" className="h-9 w-9 shrink-0 rounded-lg bg-white object-cover p-0.5" />
         <div className="min-w-0">
