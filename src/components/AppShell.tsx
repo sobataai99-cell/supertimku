@@ -178,17 +178,17 @@ function BrandRow({ collapsed }: { collapsed?: boolean }) {
 /**
  * Blok brand Rancang Alur — PALING BAWAH sidebar, di bawah tombol
  * "Ciutkan menu" (aturan branding terbaru). Logo lockup lengkap di
- * dalam kotak putih kecil yang rapat (w-[140px]).
+ * dalam kotak putih kecil yang rapat (w-[70px]).
  */
 function BrandFooter({ collapsed }: { collapsed?: boolean }) {
   if (collapsed) return null;
   return (
     <div className="border-t border-white/15 px-4 pt-2 pb-4 text-center">
       <p className="text-[11px] leading-tight text-blue-300/70">by</p>
-      <div className="mx-auto mt-1 w-[140px] rounded-xl bg-white p-1.5">
+      <div className="mx-auto mt-1 w-[70px] rounded-xl bg-white p-1">
         <img src="/rancang-alur.png" alt="RancangAlur" className="h-auto w-full" />
       </div>
-      <p className="mt-1.5 text-[11px] font-medium leading-tight text-blue-200">Rancang Sistem Sesuai Alurmu</p>
+      <p className="mt-1.5 text-[10px] font-medium leading-tight text-blue-200">Rancang Sistem Sesuai Alurmu</p>
     </div>
   );
 }
