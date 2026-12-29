@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import {
   ageOf,
   loadApplicant,
+  loadApplicantActivity,
   loadInterviews,
   loadSteps,
   requirementChecklist,
@@ -24,6 +25,7 @@ export default async function PelamarDetailPage({ params }: { params: Promise<{ 
   const passed = checklist.filter((c) => c.ok).length;
   const steps = await loadSteps(id);
   const interviews = await loadInterviews(id);
+  const history = await loadApplicantActivity(id);
   const cv = a.cvLink ? await checkCvLink(a.cvLink) : { kind: "dead" as const, status: null as number | null, note: "Belum ada tautan CV." };
   const stageIdx = stageIndexOf(a.status);
   const waStep = steps.find((s) => s.stage === "tes_wa");
@@ -128,7 +130,14 @@ export default async function PelamarDetailPage({ params }: { params: Promise<{ 
                 <p className="font-bold">Jadwal wawancara:</p>
                 {interviews.map((w) => (
                   <p key={w.id}>
-                    {w.tanggal} pukul {w.jam} — {w.alamat} • Hasil: {w.hasil === "belum dinilai" ? "belum dinilai" : w.hasil}
+                    {w.tanggal} pukul {w.jam} — {w.alamat} • Hasil:{" "}
+                    {w.hasil === "dibatalkan" ? (
+                      <strong className="text-red-700">DIBATALKAN</strong>
+                    ) : w.hasil === "belum dinilai" ? (
+                      "belum dinilai"
+                    ) : (
+                      w.hasil
+                    )}
                     {w.hasilCatatan ? ` (${w.hasilCatatan})` : ""}
                   </p>
                 ))}
@@ -138,6 +147,28 @@ export default async function PelamarDetailPage({ params }: { params: Promise<{ 
           <Card>
             <DetailActions applicant={a} interviews={interviews} dbConnected={hasDb} />
           </Card>
+          {history.length > 0 && (
+            <Card>
+              <SectionTitle title="Riwayat Keputusan & Pembalikan" sub="Keputusan asal tidak pernah dihapus; pembatalan tercatat sebagai dokumen pembalik beralasan." />
+              <ol className="space-y-2 text-sm">
+                {history.map((e) => (
+                  <li key={e.id} className="border-b border-line pb-2 last:border-0">
+                    <p className="font-semibold">
+                      {e.action}
+                      {e.reversed && (
+                        <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 text-xs font-bold text-red-700">BATAL</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-muted">
+                      oleh {e.actor} •{" "}
+                      {e.createdAt.toLocaleString("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                    {e.note && <p className="mt-0.5 text-muted">{e.note}</p>}
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          )}
         </div>
       </div>
     </div>

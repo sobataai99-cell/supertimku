@@ -231,18 +231,26 @@ export type ActivityRow = {
   note: string;
   prevStatus: string;
   newStatus: string;
+  /** Id entri asal bila entri ini dokumen pembalik. */
+  reversalOf: number | null;
+  /** Entri ini sudah dibalik oleh dokumen pembalik. */
+  reversed: boolean;
   createdAt: Date;
 };
 
 export async function loadActivity(limit = 100): Promise<ActivityRow[]> {
   if (!db) return [];
   try {
-    const rows = await db.select().from(schema.activityLog).limit(limit);
+    const rows = await db.select().from(schema.activityLog);
     const names = new Map<string, string>();
     const apps = await db.select().from(schema.applicants);
     for (const a of apps) names.set(a.id, a.nama);
+    const reversedIds = new Set(
+      rows.map((r) => r.reversalOf).filter((v): v is number => v !== null),
+    );
     return rows
       .sort((a, b) => b.id - a.id)
+      .slice(0, limit)
       .map((r) => ({
         id: r.id,
         applicantId: r.applicantId,
@@ -252,11 +260,19 @@ export async function loadActivity(limit = 100): Promise<ActivityRow[]> {
         note: r.note,
         prevStatus: r.prevStatus,
         newStatus: r.newStatus,
+        reversalOf: r.reversalOf,
+        reversed: reversedIds.has(r.id),
         createdAt: r.createdAt,
       }));
   } catch {
     return [];
   }
+}
+
+/** Riwayat + pembalikan satu pelamar, untuk detail pelamar. */
+export async function loadApplicantActivity(applicantId: string): Promise<ActivityRow[]> {
+  const all = await loadActivity(500);
+  return all.filter((e) => e.applicantId === applicantId);
 }
 
 /** Enam tahap rekrutmen. Label tahap 2 jujur: rekomendasi dari Sheet, bukan AI. */

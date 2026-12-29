@@ -15,6 +15,13 @@
       "when": 1796522848187,
       "tag": "0001_tiny_ares",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798568890441,
+      "tag": "0002_standar_pembalikan",
+      "breakpoints": true
     }
   ]
 }

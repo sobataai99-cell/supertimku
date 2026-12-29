@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { Applicant, InterviewRow } from "@/lib/data";
 import { waChatLink } from "@/lib/data";
+import { CORRECTABLE_FIELDS } from "@/lib/reversal";
 import {
   advanceStage,
+  correctApplicantData,
   recordInterviewResult,
   saveDecision,
   scheduleInterview,
@@ -228,6 +231,121 @@ export default function DetailActions({
           Chat WhatsApp Pelamar
         </a>
       </div>
+      <KoreksiData applicant={applicant} disabled={!dbConnected} />
+    </div>
+  );
+}
+
+/**
+ * Koreksi data pelamar (standar pembalikan): pop-up tengah gaya ERP,
+ * alasan wajib, perubahan tercatat lama→baru di riwayat dan bisa
+ * dibatalkan. Tombol tambahan — posisi tombol lama tidak diubah.
+ */
+function KoreksiData({ applicant, disabled }: { applicant: Applicant; disabled: boolean }) {
+  const initial: Record<string, string> = {
+    nama: applicant.nama,
+    noWa: applicant.noWa,
+    email: applicant.email,
+    domisili: applicant.domisili,
+    posisi: applicant.posisi,
+    simC: applicant.simC,
+    gaji: applicant.gaji,
+  };
+  const [open, setOpen] = useState(false);
+  const [fields, setFields] = useState(initial);
+  const [reason, setReason] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function save() {
+    if (!reason.trim()) {
+      setMsg("Alasan koreksi wajib diisi.");
+      return;
+    }
+    setBusy(true);
+    setMsg("");
+    const res = await correctApplicantData(applicant.id, fields, reason.trim());
+    setBusy(false);
+    if (res.ok) {
+      setOpen(false);
+      window.location.reload();
+    } else {
+      setMsg(res.error ?? "Gagal menyimpan koreksi.");
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => {
+          setFields(initial);
+          setReason("");
+          setMsg("");
+          setOpen(true);
+        }}
+        className="rounded-full border border-blue-800 bg-white px-4 py-2 text-sm font-bold text-blue-800 hover:bg-blue-50 disabled:opacity-50"
+      >
+        Koreksi Data
+      </button>
+      {open &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-stretch justify-center bg-black/50 sm:items-center sm:p-4">
+            <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden bg-white shadow-xl sm:rounded-xl">
+              <div className="bg-gradient-to-r from-blue-900 to-blue-700 px-5 py-4 text-white">
+                <p className="font-bold">Koreksi Data Pelamar</p>
+                <p className="text-xs text-blue-100">
+                  {applicant.nama} ({applicant.id}) — perubahan tercatat lama→baru
+                </p>
+              </div>
+              <div className="flex-1 overflow-y-auto px-5 py-4">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {CORRECTABLE_FIELDS.map((f) => (
+                    <label key={f.key} className="text-xs font-semibold">
+                      {f.label}
+                      <input
+                        value={fields[f.key] ?? ""}
+                        onChange={(e) => setFields((v) => ({ ...v, [f.key]: e.target.value }))}
+                        className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 text-sm font-normal"
+                      />
+                    </label>
+                  ))}
+                </div>
+                <label className="mt-4 block text-sm font-semibold">
+                  Alasan koreksi (wajib)
+                  <textarea
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    rows={2}
+                    placeholder="Contoh: Nomor WA salah ketik di form"
+                    className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 font-normal"
+                  />
+                </label>
+                {msg && <p className="mt-2 text-sm font-semibold text-red-700">{msg}</p>}
+              </div>
+              <div className="flex justify-end gap-2 border-t border-line bg-white px-5 py-3">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setOpen(false)}
+                  className="rounded-xl border border-line bg-white px-4 py-2 text-sm font-bold disabled:opacity-50"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={save}
+                  className="rounded-xl bg-blue-800 px-4 py-2 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-50"
+                >
+                  {busy ? "Menyimpan…" : "Simpan Koreksi"}
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

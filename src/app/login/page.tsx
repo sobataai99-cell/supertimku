@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { loginAction } from "@/app/actions";
 import { inputCls, btnPrimary } from "@/components/ui";
+import { PasswordInput } from "@/components/PasswordInput";
 
 /**
  * Halaman masuk SuperTimKu. Satu akun per orang (Owner / HRD / Karyawan),
@@ -29,7 +30,7 @@ export default function LoginPage() {
         </label>
         <label className="block text-sm font-semibold">
           PIN
-          <input name="pin" type="password" inputMode="numeric" autoComplete="current-password" placeholder="••••••" className={`${inputCls} mt-1`} />
+          <PasswordInput name="pin" inputMode="numeric" autoComplete="current-password" placeholder="••••••" className="mt-1" />
         </label>
         {state.error && (
           <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{state.error}</p>

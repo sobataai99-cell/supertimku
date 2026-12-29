@@ -15,6 +15,14 @@ import {
   verifyPin,
 } from "@/lib/auth";
 import type { ApplicantStatus } from "@/lib/data";
+import {
+  correctionDiff,
+  legacySnapshot,
+  parseSnapshot,
+  planRestore,
+  undoRejection,
+  type ApplicantSnapshot,
+} from "@/lib/reversal";
 
 type Result = { ok: boolean; error?: string };
 
@@ -92,9 +100,64 @@ async function logActivity(
   note: string,
   prevStatus: string,
   newStatus: string,
+  snapshot?: ApplicantSnapshot,
+  reversalOf?: number,
 ) {
   if (!db) return;
-  await db.insert(schema.activityLog).values({ applicantId, actor, action, note, prevStatus, newStatus });
+  await db.insert(schema.activityLog).values({
+    applicantId,
+    actor,
+    action,
+    note,
+    prevStatus,
+    newStatus,
+    snapshot: snapshot ? JSON.stringify(snapshot) : "",
+    reversalOf: reversalOf ?? null,
+  });
+}
+
+/**
+ * Snapshot keadaan pelamar SEBELUM aksi (standar pembalikan
+ * 2026-12-29): status + alasan gugur + seluruh tahap screening
+ * (termasuk skor Tes WA) + jadwal/hasil wawancara. Disimpan di
+ * activity_log.snapshot supaya Batalkan memulihkan seluruh rantai
+ * persis, bukan hanya status.
+ */
+async function captureSnapshot(
+  applicantId: string,
+  fields?: Record<string, string>,
+): Promise<ApplicantSnapshot> {
+  const rows = await db!
+    .select()
+    .from(schema.applicants)
+    .where(eq(schema.applicants.id, applicantId))
+    .limit(1);
+  const a = rows[0];
+  const steps = await db!
+    .select()
+    .from(schema.screeningSteps)
+    .where(eq(schema.screeningSteps.applicantId, applicantId));
+  const interviews = await db!
+    .select()
+    .from(schema.interviews)
+    .where(eq(schema.interviews.applicantId, applicantId));
+  return {
+    status: a?.status ?? "",
+    dropReason: a?.dropReason ?? "",
+    dropStage: a?.dropStage ?? "",
+    ...(fields ? { fields } : {}),
+    steps: steps.map((r) => ({
+      stage: r.stage,
+      status: r.status,
+      score: r.score,
+      notes: r.notes,
+    })),
+    interviews: interviews.map((r) => ({
+      id: r.id,
+      hasil: r.hasil,
+      hasilCatatan: r.hasilCatatan,
+    })),
+  };
 }
 
 async function currentStatus(applicantId: string): Promise<string> {
@@ -132,6 +195,7 @@ export async function saveDecision(
   try {
     const actor = await actorName();
     const prev = await currentStatus(applicantId);
+    const snapshot = await captureSnapshot(applicantId);
     await db
       .update(schema.applicants)
       .set({
@@ -162,6 +226,7 @@ export async function saveDecision(
       reason.trim(),
       prev,
       status,
+      snapshot,
     );
     revalidateAll(applicantId);
     return { ok: true };
@@ -199,6 +264,7 @@ export async function advanceStage(
         error: `Tidak bisa pindah ke ${target} dari status "${prev}". Urutan tahap: Tes WA → Wawancara → Masa Percobaan → Kontrak → Dipilih.`,
       };
     }
+    const snapshot = await captureSnapshot(applicantId);
     const stageMap: Record<AdvanceTarget, string> = {
       wawancara: "wawancara",
       percobaan: "percobaan",
@@ -220,6 +286,7 @@ export async function advanceStage(
       note,
       prev,
       target,
+      snapshot,
     );
     revalidateAll(applicantId);
     return { ok: true };
@@ -245,6 +312,7 @@ export async function scheduleInterview(
   try {
     const actor = await actorName();
     const prev = await currentStatus(applicantId);
+    const snapshot = await captureSnapshot(applicantId);
     await db.insert(schema.interviews).values({
       applicantId,
       tanggal: input.tanggal,
@@ -271,6 +339,7 @@ export async function scheduleInterview(
       `${input.tanggal} pukul ${input.jam} — ${input.alamat.trim()}${input.catatan ? ` (${input.catatan.trim()})` : ""}`,
       prev,
       "wawancara",
+      snapshot,
     );
     revalidateAll(applicantId);
     const d = new Date(`${input.tanggal}T00:00:00`);
@@ -297,6 +366,7 @@ export async function recordInterviewResult(
   }
   try {
     const actor = await actorName();
+    const snapshot = await captureSnapshot(applicantId);
     await db
       .update(schema.interviews)
       .set({ hasil, hasilCatatan: catatan.trim(), updatedAt: new Date() })
@@ -315,6 +385,7 @@ export async function recordInterviewResult(
       catatan.trim(),
       await currentStatus(applicantId),
       await currentStatus(applicantId),
+      snapshot,
     );
     revalidateAll(applicantId);
     return { ok: true };
@@ -357,6 +428,7 @@ export async function saveWaTest(
   const avgRounded = Math.round(avg);
   try {
     const actor = await actorName();
+    const snapshot = await captureSnapshot(applicantId);
     const detail = [
       `Rata-rata ${avg.toFixed(1)}/5`,
       ...filled.map(([k, v]) => `${k}: ${v}`),
@@ -372,6 +444,7 @@ export async function saveWaTest(
       detail,
       await currentStatus(applicantId),
       await currentStatus(applicantId),
+      snapshot,
     );
     revalidateAll(applicantId);
     return { ok: true };
@@ -381,45 +454,214 @@ export async function saveWaTest(
 }
 
 /**
- * Batalkan satu keputusan: kembalikan status pelamar ke prev_status yang
- * tercatat di activity_log. Hanya entri terbaru per pelamar yang bisa
- * dibatalkan (tombol di /riwayat hanya aktif untuk entri itu).
+ * Batalkan satu keputusan/koreksi = dokumen pembalik baru (standar
+ * pembalikan 2026-12-29), BUKAN hapus/edit entri asal. Satu aksi
+ * memulihkan seluruh rantai dari snapshot sebelum aksi asal:
+ * status + alasan gugur, tahap screening + skor Tes WA, jadwal
+ * wawancara yang lahir dari aksi itu ditandai "dibatalkan" (tetap
+ * terbaca), hasil wawancara lama dikembalikan, field data yang
+ * dikoreksi kembali ke nilai lama. Alasan pembatalan WAJIB.
+ * Hanya entri terbaru per pelamar; entri yang sudah dibalik dan
+ * entri pembalik sendiri ditolak jelas; indeks unik reversal_of
+ * menolak klik dobel bersamaan di server.
  */
-export async function undoDecision(logId: number): Promise<Result> {
+export async function undoDecision(logId: number, reason: string): Promise<Result> {
   if (!db) return { ok: false, error: "Database belum terhubung." };
   try {
     await requireHrd();
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Belum login." };
   }
+  if (!reason.trim()) return { ok: false, error: "Alasan pembatalan wajib diisi." };
   try {
     const rows = await db.select().from(schema.activityLog).where(eq(schema.activityLog.id, logId)).limit(1);
     if (rows.length === 0) return { ok: false, error: "Riwayat tidak ditemukan." };
     const entry = rows[0];
-    if (!entry.prevStatus) return { ok: false, error: "Keputusan ini tidak punya status sebelumnya — tidak bisa dibatalkan." };
-    const latest = await db.select().from(schema.activityLog).where(eq(schema.activityLog.applicantId, entry.applicantId));
-    const maxId = Math.max(...latest.map((r) => r.id));
-    if (maxId !== logId) {
-      return { ok: false, error: "Hanya keputusan terbaru pelamar ini yang bisa dibatalkan." };
-    }
+    const all = await db
+      .select()
+      .from(schema.activityLog)
+      .where(eq(schema.activityLog.applicantId, entry.applicantId));
+    // Entri yang boleh dibatalkan = entri bukan-pembalik terbaru
+    // yang belum dibalik. Dokumen pembalik tidak mengunci rantai:
+    // sesudah membatalkan jadwal, Tes WA sebelumnya tetap bisa
+    // dibatalkan, lalu keputusannya.
+    const reversedIds = new Set(
+      all.map((r) => r.reversalOf).filter((v): v is number => v !== null),
+    );
+    const eligible = all.filter((r) => r.reversalOf === null && !reversedIds.has(r.id));
+    const rejection = undoRejection({
+      entryId: logId,
+      latestId: eligible.length > 0 ? Math.max(...eligible.map((r) => r.id)) : -1,
+      alreadyReversed: all.some((r) => r.reversalOf === logId),
+      isReversal: entry.reversalOf !== null,
+      prevStatus: entry.prevStatus,
+    });
+    if (rejection) return { ok: false, error: rejection };
+
     const actor = await actorName();
     const cur = await currentStatus(entry.applicantId);
+    const current = await captureSnapshot(entry.applicantId);
+    const snapshot =
+      parseSnapshot(entry.snapshot) ??
+      legacySnapshot(entry.prevStatus, current.steps, current.interviews);
+    const plan = planRestore(snapshot, current.steps, current.interviews);
+
+    // 1) Status + alasan gugur + field data yang dikoreksi.
     await db
       .update(schema.applicants)
-      .set({ status: entry.prevStatus, dropReason: "", dropStage: "" })
+      .set({
+        status: snapshot.status,
+        dropReason: snapshot.dropReason,
+        dropStage: snapshot.dropStage,
+        ...(snapshot.fields ?? {}),
+      })
       .where(eq(schema.applicants.id, entry.applicantId));
-    await logActivity(
-      entry.applicantId,
-      actor,
-      `Batalkan keputusan: "${entry.action}"`,
-      `Status dikembalikan dari "${cur}" ke "${entry.prevStatus}".`,
-      cur,
-      entry.prevStatus,
-    );
+    // 2) Tahap screening + skor: pulihkan yang ada di snapshot,
+    //    bersihkan tahap yang lahir dari aksi yang dibatalkan.
+    for (const stage of plan.stepsDeleteStages) {
+      await db
+        .delete(schema.screeningSteps)
+        .where(
+          and(
+            eq(schema.screeningSteps.applicantId, entry.applicantId),
+            eq(schema.screeningSteps.stage, stage),
+          ),
+        );
+    }
+    for (const step of plan.stepsRestore) {
+      await recordStep(
+        entry.applicantId,
+        step.stage,
+        step.status as "selesai" | "sedang" | "belum",
+        step.score,
+        step.notes,
+      );
+    }
+    // 3) Wawancara: yang lahir dari aksi itu ditandai dibatalkan
+    //    (tidak dihapus); hasil yang lama dikembalikan persis.
+    for (const id of plan.interviewsCancelIds) {
+      await db
+        .update(schema.interviews)
+        .set({
+          hasil: "dibatalkan",
+          hasilCatatan: `Dibatalkan: ${reason.trim()}`,
+          updatedAt: new Date(),
+        })
+        .where(eq(schema.interviews.id, id));
+    }
+    for (const w of plan.interviewsRestore) {
+      await db
+        .update(schema.interviews)
+        .set({ hasil: w.hasil, hasilCatatan: w.hasilCatatan, updatedAt: new Date() })
+        .where(eq(schema.interviews.id, w.id));
+    }
+    // 4) Dokumen pembalik tercatat terhubung ke entri asal.
+    //    Indeks unik reversal_of: klik dobel kedua gagal di sini
+    //    dan dilaporkan sebagai sudah dibatalkan (pemulihan di atas
+    //    idempoten — snapshot yang sama, tidak berbalik dua kali).
+    try {
+      await logActivity(
+        entry.applicantId,
+        actor,
+        `Batalkan keputusan: "${entry.action}"`,
+        [
+          `Alasan: ${reason.trim()}`,
+          `Status dikembalikan dari "${cur}" ke "${snapshot.status}"; tahap screening, skor Tes WA, dan jadwal wawancara dipulihkan dari snapshot sebelum keputusan asal.`,
+          plan.interviewsCancelIds.length > 0
+            ? `Jadwal wawancara #${plan.interviewsCancelIds.join(", #")} ditandai DIBATALKAN (tetap terbaca di detail).`
+            : "",
+          entry.snapshot ? "" : "Entri asal belum punya snapshot (sebelum standar pembalikan) — dipulihkan dari status sebelumnya.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        cur,
+        snapshot.status,
+        undefined,
+        logId,
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (/unique|duplicate/i.test(msg)) {
+        return { ok: false, error: "Keputusan ini sudah dibatalkan sebelumnya — tidak dibalik dua kali." };
+      }
+      throw e;
+    }
     revalidateAll(entry.applicantId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Gagal membatalkan" };
+  }
+}
+
+/**
+ * Koreksi data pelamar berlog lama→baru (standar pembalikan:
+ * koreksi bukan edit diam-diam). Alasan wajib; nilai lama tersimpan
+ * di snapshot + catatan riwayat, jadi koreksi ini sendiri bisa
+ * dibatalkan dari /riwayat. Sinkron Sheet tidak menimpa field yang
+ * sudah dikoreksi (lihat sheet-sync.ts) — satu sumber kebenaran.
+ */
+export async function correctApplicantData(
+  applicantId: string,
+  fields: Record<string, string>,
+  reason: string,
+): Promise<Result> {
+  if (!db) return { ok: false, error: "Database belum terhubung — koreksi tidak bisa disimpan." };
+  try {
+    await requireHrd();
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Belum login." };
+  }
+  if (!reason.trim()) return { ok: false, error: "Alasan koreksi wajib diisi." };
+  try {
+    const rows = await db
+      .select()
+      .from(schema.applicants)
+      .where(eq(schema.applicants.id, applicantId))
+      .limit(1);
+    if (rows.length === 0) return { ok: false, error: "Pelamar tidak ditemukan." };
+    const a = rows[0];
+    const before: Record<string, string> = {
+      nama: a.nama,
+      noWa: a.noWa,
+      email: a.email,
+      domisili: a.domisili,
+      posisi: a.posisi,
+      simC: a.simC,
+      gaji: a.gaji,
+    };
+    const diff = correctionDiff(before, fields);
+    if (diff.length === 0) return { ok: false, error: "Tidak ada data yang berubah — koreksi tidak disimpan." };
+    if (diff.some((d) => d.key === "nama" && !d.baru))
+      return { ok: false, error: "Nama tidak boleh dikosongkan." };
+    const actor = await actorName();
+    // Snapshot hanya field yang berubah: pembalikan koreksi
+    // mengembalikan field itu saja, dan sinkron Sheet hanya
+    // melindungi field itu dari timpa diam-diam.
+    const beforeChanged: Record<string, string> = {};
+    for (const d of diff) beforeChanged[d.key] = before[d.key];
+    const snapshot = await captureSnapshot(applicantId, beforeChanged);
+    const set: Record<string, string> = {};
+    for (const d of diff) set[d.key] = d.baru;
+    await db
+      .update(schema.applicants)
+      .set(set)
+      .where(eq(schema.applicants.id, applicantId));
+    await logActivity(
+      applicantId,
+      actor,
+      "Koreksi data pelamar",
+      [
+        ...diff.map((d) => `${d.label}: "${d.lama || "—"}" → "${d.baru || "—"}"`),
+        `Alasan: ${reason.trim()}`,
+      ].join(" | "),
+      a.status,
+      a.status,
+      snapshot,
+    );
+    revalidateAll(applicantId);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Gagal menyimpan koreksi" };
   }
 }
 

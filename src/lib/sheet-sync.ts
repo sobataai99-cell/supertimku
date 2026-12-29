@@ -191,18 +191,24 @@ export async function syncFromSheet(): Promise<SyncResult> {
       aiRecommendation: get(row, "aiRecommendation"),
       aiNotes: get(row, "aiNotes"),
     };
-    const existing = await db
-      .select({ id: schema.applicants.id, status: schema.applicants.status })
-      .from(schema.applicants);
+    const existing = await db.select().from(schema.applicants);
     const hit = existing.find((f) => f.id === id);
     if (hit) {
       // Koreksi di Sheet ikut mengubah database — tapi status hasil
-      // keputusan HRD di aplikasi TIDAK ditimpa oleh Sheet.
+      // keputusan HRD di aplikasi TIDAK ditimpa oleh Sheet, dan field
+      // yang sudah dikoreksi berlog di aplikasi (standar pembalikan)
+      // juga tidak ditimpa diam-diam: koreksi aplikasi adalah sumber
+      // kebenaran field itu sampai koreksinya dibatalkan.
       const { status: _sheetStatus, ...rest } = values as typeof values & { status?: string };
       void _sheetStatus;
+      const corrected = await correctedFields(id);
+      const merged: Record<string, unknown> = { ...rest, status: hit.status };
+      for (const key of corrected) {
+        merged[key] = (hit as Record<string, unknown>)[key];
+      }
       await db
         .update(schema.applicants)
-        .set({ ...rest, status: hit.status })
+        .set(merged)
         .where(eq(schema.applicants.id, id));
       updated++;
     } else {
@@ -211,4 +217,37 @@ export async function syncFromSheet(): Promise<SyncResult> {
     }
   }
   return { ok: true, inserted, updated, skipped, totalRows: rows.length - 1, details };
+}
+
+/**
+ * Field yang pernah dikoreksi berlog di aplikasi dan koreksinya
+ * belum dibatalkan. Dibaca dari activity_log (snapshot koreksi
+ * menyimpan field sebelum koreksi; dokumen pembalik menandai
+ * koreksi yang sudah ditarik).
+ */
+async function correctedFields(applicantId: string): Promise<Set<string>> {
+  const fields = new Set<string>();
+  if (!db) return fields;
+  try {
+    const rows = await db
+      .select()
+      .from(schema.activityLog)
+      .where(eq(schema.activityLog.applicantId, applicantId));
+    const reversedIds = new Set(
+      rows.map((r) => r.reversalOf).filter((v): v is number => v !== null),
+    );
+    for (const r of rows) {
+      if (r.action !== "Koreksi data pelamar" || reversedIds.has(r.id)) continue;
+      try {
+        const snap = JSON.parse(r.snapshot) as { fields?: Record<string, string> };
+        // Snapshot koreksi hanya berisi field yang berubah.
+        for (const key of Object.keys(snap.fields ?? {})) fields.add(key);
+      } catch {
+        // snapshot rusak: abaikan, sinkron berjalan seperti semula
+      }
+    }
+  } catch {
+    // activity_log belum ada kolom baru (migrasi belum jalan): abaikan
+  }
+  return fields;
 }

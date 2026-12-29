@@ -85,6 +85,16 @@ export const activityLog = pgTable("activity_log", {
   // Status sebelum dan sesudah aksi — dipakai tombol "Batalkan" di /riwayat.
   prevStatus: text("prev_status").notNull().default(""),
   newStatus: text("new_status").notNull().default(""),
+  // Standar pembalikan (2026-12-29): snapshot keadaan SEBELUM aksi
+  // (status, alasan gugur, tahap screening + skor, jadwal/hasil
+  // wawancara, field data yang dikoreksi) sebagai JSON. Batalkan =
+  // dokumen pembalik baru yang memulihkan snapshot ini persis;
+  // entri asal tidak pernah dihapus/diubah.
+  snapshot: text("snapshot").notNull().default(""),
+  // Bila entri ini adalah pembalikan: id entri asal yang dibalik.
+  // Indeks unik parsial di migrasi 0002 menolak dua pembalik untuk
+  // satu entri asal (anti dobel klik di server, bukan hanya tombol).
+  reversalOf: integer("reversal_of"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

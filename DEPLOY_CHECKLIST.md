@@ -31,3 +31,22 @@
   bukan label bagian yang selalu terbuka.
 - AbsensiKu (aplikasi pasangan, navigasi bawah) diperiksa terpisah dan
   tidak diubah oleh aturan sidebar ini.
+
+## Standar pembalikan (2026-12-30)
+
+- Batal keputusan/koreksi = dokumen pembalik baru beralasan wajib,
+  bukan hapus: snapshot sebelum aksi di `activity_log.snapshot`,
+  pembalik terhubung via `activity_log.reversal_of` (indeks unik
+  parsial anti dobel). Satu aksi memulihkan status, tahap screening,
+  skor Tes WA, jadwal wawancara (ditandai DIBATALKAN), dan field
+  data yang dikoreksi. Koreksi data pelamar berlog lama→baru dari
+  tombol Koreksi Data di detail; sinkron Sheet tidak menimpa field
+  yang sudah dikoreksi.
+- Migrasi `drizzle/0002_standar_pembalikan.sql` sudah diterapkan ke
+  Neon live 2026-12-30 (aditif: 2 kolom + 1 indeks; data lama tidak
+  diubah). Entri riwayat lama tanpa snapshot dipulihkan dari status
+  sebelumnya.
+- Belum ada modul payroll/kasbon/jurnal/data karyawan di SuperTimKu
+  (gaji = ekspektasi pelamar); absensi/payroll sumber tunggal di
+  AbsensiKu, SuperTimKu tidak menyimpan salinannya. Uji lokal:
+  `npx tsx scripts/test-reversal.ts` (in-memory, tanpa data live).
