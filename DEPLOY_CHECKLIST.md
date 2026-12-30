@@ -50,3 +50,24 @@
   (gaji = ekspektasi pelamar); absensi/payroll sumber tunggal di
   AbsensiKu, SuperTimKu tidak menyimpan salinannya. Uji lokal:
   `npx tsx scripts/test-reversal.ts` (in-memory, tanpa data live).
+
+## Audit isian mati (2026-12-31)
+
+- Semua menu/form diuji simpan -> muat ulang lokal (database
+  in-memory + klik form jsdom, data live tidak disentuh):
+  Login, Dashboard (sinkron Sheet), Data Pelamar (cari/filter/CSV),
+  Detail Pelamar (keputusan, jadwal + hasil wawancara, lanjut tahap,
+  Koreksi Data), Screening (Tes WA), Riwayat (Batalkan).
+- Temuan diperbaiki: (1) tombol "Tidak Dilanjutkan" tidak pernah
+  bisa menyimpan karena kolom alasan tidak terjangkau — sekarang
+  klik memilih, isi alasan, tekan "Simpan Keputusan";
+  (2) checkbox Tes WA tidak tersimpan dan form Screening tidak
+  menampilkan hasil tersimpan — sekarang tersimpan (format detail
+  di `src/lib/wa-test.ts`, tanpa migrasi) dan form terisi kembali;
+  (3) sinkron Sheet menukar kolom ("Jawaban tambahan" jadi No WA,
+  "Alamat Email" jadi domisili) dan menghapus skor/rekomendasi/
+  domisili lama bila kolomnya tidak ada di Sheet — pemetaan header
+  sekarang kata utuh dan field tanpa kolom tidak ditulis;
+  (4) opsi filter posisi dari data, bukan daftar tetap;
+  (5) catatan jadwal wawancara tampil di daftar jadwal detail.
+- Uji regresi: `npx tsx scripts/test-form-audit.ts`.

@@ -68,8 +68,15 @@ export default function DetailActions({
   }
 
   async function save(next: string) {
+    // Audit isian mati 2026-12-31: sebelumnya klik "Tidak Dilanjutkan"
+    // langsung divalidasi SEBELUM keputusan dipilih, padahal kolom
+    // alasan hanya tampil sesudah dipilih — alasannya tidak pernah
+    // bisa diisi dan keputusan tidak pernah bisa disimpan. Sekarang
+    // klik pertama memilih + menampilkan kolom alasan, tombol
+    // "Simpan Keputusan" di bawah kolom yang menyimpan.
     if (next === "tidak" && !reason.trim()) {
-      setError("Alasan 'Tidak Dilanjutkan' wajib diisi sebelum menyimpan.");
+      setDecision("tidak");
+      setError("Isi alasan tidak dilanjutkan di bawah, lalu tekan Simpan Keputusan.");
       return;
     }
     setDecision(next);
@@ -130,10 +137,21 @@ export default function DetailActions({
             Alasan tidak dilanjutkan (wajib)
             <input
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
+              onChange={(e) => {
+                setReason(e.target.value);
+                setError("");
+              }}
               placeholder="Contoh: Tidak memenuhi SIM C untuk Gudang"
               className="mt-1 w-full rounded-lg border border-line bg-white px-3 py-2 font-normal"
             />
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => save("tidak")}
+              className="mt-2 rounded-xl bg-red-700 px-4 py-2 text-sm font-bold text-white hover:bg-red-800 disabled:opacity-50"
+            >
+              Simpan Keputusan: Tidak Dilanjutkan
+            </button>
           </label>
         )}
       </div>

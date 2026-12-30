@@ -139,6 +139,7 @@ export default async function PelamarDetailPage({ params }: { params: Promise<{ 
                       w.hasil
                     )}
                     {w.hasilCatatan ? ` (${w.hasilCatatan})` : ""}
+                    {w.catatan ? ` • Catatan jadwal: ${w.catatan}` : ""}
                   </p>
                 ))}
               </div>

@@ -11,6 +11,13 @@ export default function PelamarFilter({ applicants, campaignId }: { applicants: 
   const [posisi, setPosisi] = useState("Semua");
   const [status, setStatus] = useState("Semua");
 
+  // Opsi posisi dari data sebenarnya (audit 2026-12-31: daftar tetap
+  // membuat posisi baru hasil sinkron Sheet tidak bisa difilter).
+  const posisiOptions = useMemo(
+    () => [...new Set(applicants.map((a) => a.posisi).filter(Boolean))].sort(),
+    [applicants],
+  );
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     return applicants.filter((a) => {
@@ -33,9 +40,9 @@ export default function PelamarFilter({ applicants, campaignId }: { applicants: 
         />
         <select value={posisi} onChange={(e) => setPosisi(e.target.value)} aria-label="Filter posisi" className="rounded-full border border-line bg-white px-3 py-2 text-sm">
           <option>Semua</option>
-          <option>Operator Mesin Sablon</option>
-          <option>Gudang &amp; Pengiriman</option>
-          <option>Bersedia keduanya</option>
+          {posisiOptions.map((p) => (
+            <option key={p}>{p}</option>
+          ))}
         </select>
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter status" className="rounded-full border border-line bg-white px-3 py-2 text-sm">
           <option value="Semua">Semua status</option>

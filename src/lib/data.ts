@@ -1,4 +1,5 @@
 import rawApplicants from "@/db/applicants.json";
+import { parseWaTestDetail, type WaTestData } from "@/lib/wa-test";
 import { eq as drizzleEq } from "drizzle-orm";
 import { db, hasDb } from "@/db";
 import * as schema from "@/db/schema";
@@ -186,6 +187,28 @@ export async function loadSteps(applicantId: string): Promise<ScreeningStepRow[]
     }));
   } catch {
     return [];
+  }
+}
+
+/**
+ * Hasil Tes WA tersimpan per pelamar, diurai dari screening_steps
+ * untuk mengisi kembali form Screening (audit isian mati 2026-12-31:
+ * sebelumnya form selalu kosong sesudah muat ulang).
+ */
+export async function loadWaTestExisting(): Promise<Record<string, WaTestData>> {
+  if (!db) return {};
+  try {
+    const rows = await db
+      .select()
+      .from(schema.screeningSteps)
+      .where(drizzleEq(schema.screeningSteps.stage, "tes_wa"));
+    const out: Record<string, WaTestData> = {};
+    for (const r of rows) {
+      if (r.status === "selesai" && r.notes) out[r.applicantId] = parseWaTestDetail(r.notes);
+    }
+    return out;
+  } catch {
+    return {};
   }
 }
 

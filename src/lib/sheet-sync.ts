@@ -34,43 +34,77 @@ export type SyncResult = {
   details?: string[];
 };
 
+/**
+ * Pemetaan header Sheet -> field pelamar (audit isian mati
+ * 2026-12-31). Dua perbaikan dari pemetaan lama:
+ * 1. Pencocokan kata utuh, bukan potongan kata: "Jawaban tambahan"
+ *    tidak lagi tertukar jadi kolom No WA (mengandung "wa"), dan
+ *    "Alamat Email" tidak tertukar jadi domisili (mengandung
+ *    "alamat"). Satu kolom Sheet hanya dipakai satu field.
+ * 2. Field yang kolomnya TIDAK ada di Sheet tidak ikut ditulis saat
+ *    update — sebelumnya skor/rekomendasi/domisili lama terhapus
+ *    menjadi kosong/null setiap sinkron bila Sheet tidak punya
+ *    kolom itu.
+ */
 const HEADER_MATCH: Array<[string, string[]]> = [
-  ["timestamp", ["timestamp", "cap waktu", "waktu"]],
-  ["email", ["email", "alamat email"]],
-  ["nama", ["nama", "name"]],
-  ["noWa", ["wa", "telepon", "nomor", "no. hp", "hp"]],
-  ["domisili", ["domisili", "alamat"]],
-  ["posisi", ["posisi", "position", "melamar"]],
+  ["id", ["id pelamar", "applicant id", "id"]],
+  ["timestamp", ["timestamp", "cap waktu"]],
+  ["email", ["alamat email", "email"]],
+  ["nama", ["nama lengkap", "nama", "name"]],
+  ["noWa", ["nomor wa", "no wa", "nomor whatsapp", "whatsapp", "no. hp", "nomor hp", "no hp", "nomor telepon", "telepon", "hp", "wa"]],
+  ["domisili", ["domisili", "alamat domisili", "alamat tempat tinggal", "kota tinggal"]],
+  ["posisi", ["posisi yang dilamar", "posisi", "position"]],
   ["pengalamanSablon", ["pengalaman sablon", "pengalaman"]],
-  ["tempatTanggalLahir", ["tempat", "tanggal lahir", "ttl"]],
+  ["tempatTanggalLahir", ["tempat tanggal lahir", "tempat, tanggal lahir", "tanggal lahir", "ttl"]],
   ["usia", ["usia", "umur", "age"]],
   ["simC", ["sim c", "sim"]],
-  ["kerjaTerakhir", ["kerja terakhir", "pekerjaan terakhir"]],
-  ["sebabKeluar", ["sebab keluar", "alasan keluar", "keluar"]],
-  ["gaji", ["gaji", "ekspektasi", "salary"]],
-  ["cvLink", ["cv", "lamaran", "link", "drive"]],
-  ["jobdesk", ["jobdesk", "job desk", "deskripsi kerja"]],
+  ["kerjaTerakhir", ["pekerjaan terakhir", "kerja terakhir", "tempat kerja terakhir"]],
+  ["sebabKeluar", ["sebab keluar", "alasan keluar", "alasan berhenti"]],
+  ["gaji", ["ekspektasi gaji", "gaji", "salary"]],
+  ["cvLink", ["link cv", "cv", "lamaran", "drive"]],
+  ["jobdesk", ["jobdesk", "job desk", "deskripsi kerja", "tugas sebelumnya"]],
   ["source", ["sumber", "dari mana", "source"]],
   ["formScore", ["skor form", "skor jawaban", "form score", "skor"]],
-  ["aiRecommendation", ["rekomendasi", "recommendation", "prioritas", "hasil screening"]],
-  ["aiNotes", ["kesesuaian", "catatan", "notes"]],
+  ["aiRecommendation", ["rekomendasi", "recommendation", "hasil screening"]],
+  ["aiNotes", ["kesesuaian", "catatan screening", "notes", "catatan"]],
   ["status", ["status"]],
-  ["id", ["id pelamar", "applicant id", "id"]],
 ];
 
-function pickHeader(headers: string[], key: string): number {
-  const needles = HEADER_MATCH.find(([k]) => k === key)?.[1] ?? [key];
-  const lower = headers.map((h) => h.toLowerCase());
-  for (const n of needles) {
-    const i = lower.findIndex((h) => h.includes(n));
-    if (i >= 0) return i;
+function headerMatches(header: string, needle: string): boolean {
+  const h = header.toLowerCase().trim();
+  const n = needle.toLowerCase();
+  // Kata utuh: "wa" cocok di "Nomor WA", tidak di "Jawaban".
+  const re = new RegExp(`(^|[^a-z0-9])${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`);
+  return re.test(h);
+}
+
+/** Satu kolom Sheet untuk satu field; kolom yang sudah dipakai tidak dipakai ulang. */
+export function assignColumns(headers: string[]): Record<string, number> {
+  const claimed = new Set<number>();
+  const col: Record<string, number> = {};
+  for (const [key, needles] of HEADER_MATCH) {
+    col[key] = -1;
+    for (const n of needles) {
+      const i = headers.findIndex((h, idx) => !claimed.has(idx) && headerMatches(h, n));
+      if (i >= 0) {
+        col[key] = i;
+        claimed.add(i);
+        break;
+      }
+    }
   }
-  return -1;
+  return col;
 }
 
 function parseUsia(v: string): number | null {
   const n = Number(v.replace(/[^\d]/g, ""));
   return Number.isFinite(n) && n > 0 && n < 100 ? n : null;
+}
+
+function parseScore(v: string): number | null {
+  if (!v.trim()) return null;
+  const n = Number(v.trim().replace(",", ".").replace(/[^\d.]/g, ""));
+  return Number.isFinite(n) ? Math.round(n) : null;
 }
 
 function sheetDatePrefix(ts: string): string {
@@ -79,6 +113,64 @@ function sheetDatePrefix(ts: string): string {
   if (m) return `${m[3]}${m[2].padStart(2, "0")}`;
   const d = new Date();
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
+export type MappedSheetRow = {
+  id: string;
+  nama: string;
+  email: string;
+  /** Hanya field yang kolomnya benar-benar ada di Sheet. */
+  fields: Record<string, unknown>;
+};
+
+/**
+ * Urai satu baris Sheet menjadi field pelamar. Field tanpa kolom di
+ * Sheet TIDAK dimasukkan ke `fields`, supaya update tidak menghapus
+ * nilai lama di database. Murni — diuji di scripts/test-form-audit.ts.
+ */
+export function mapSheetRow(
+  col: Record<string, number>,
+  row: string[],
+  rowIndex: number,
+): MappedSheetRow {
+  const has = (key: string) => (col[key] ?? -1) >= 0;
+  const get = (key: string) => (has(key) ? (row[col[key]] ?? "").trim() : "");
+  const timestamp = get("timestamp");
+  const id = get("id") || `APP-${sheetDatePrefix(timestamp)}-${String(rowIndex).padStart(3, "0")}`;
+  const fields: Record<string, unknown> = {};
+  const text = (key: string) => {
+    if (has(key)) fields[key] = get(key);
+  };
+  text("timestamp");
+  text("email");
+  text("nama");
+  text("noWa");
+  text("domisili");
+  if (has("posisi")) {
+    fields.posisi = get("posisi");
+    fields.posisiAsli = get("posisi");
+  }
+  text("pengalamanSablon");
+  text("tempatTanggalLahir");
+  if (has("usia")) {
+    fields.usia = parseUsia(get("usia"));
+    fields.usiaAsli = get("usia");
+  }
+  text("simC");
+  text("kerjaTerakhir");
+  text("sebabKeluar");
+  text("gaji");
+  text("cvLink");
+  text("jobdesk");
+  if (has("source")) fields.source = get("source") || "Google Form";
+  if (has("formScore")) {
+    const score = parseScore(get("formScore"));
+    fields.formScore = score;
+    fields.aiScore = score;
+  }
+  text("aiRecommendation");
+  text("aiNotes");
+  return { id, nama: get("nama"), email: get("email"), fields };
 }
 
 export async function syncFromSheet(): Promise<SyncResult> {
@@ -140,11 +232,7 @@ export async function syncFromSheet(): Promise<SyncResult> {
     return { ok: true, inserted: 0, updated: 0, skipped: 0, totalRows: 0, details: ["Sheet belum berisi respons."] };
   }
   const headers = rows[0];
-  const col = (key: string) => pickHeader(headers, key);
-  const get = (row: string[], key: string) => {
-    const i = col(key);
-    return i >= 0 ? (row[i] ?? "").trim() : "";
-  };
+  const col = assignColumns(headers);
 
   let inserted = 0;
   let updated = 0;
@@ -152,57 +240,23 @@ export async function syncFromSheet(): Promise<SyncResult> {
   const details: string[] = [];
 
   for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    const timestamp = get(row, "timestamp");
-    const nama = get(row, "nama");
-    const email = get(row, "email");
+    const { id, nama, email, fields } = mapSheetRow(col, rows[r], r);
     if (!nama && !email) {
       skipped++;
       continue;
     }
-    const idFromSheet = get(row, "id");
-    const prefix = sheetDatePrefix(timestamp);
-    const id = idFromSheet || `APP-${prefix}-${String(r).padStart(3, "0")}`;
-    const scoreRaw = get(row, "formScore");
-    const score = scoreRaw ? Number(scoreRaw.replace(/[^\d]/g, "")) : null;
-    const values = {
-      id,
-      campaignId: "CMP-202611-001",
-      timestamp,
-      email,
-      nama,
-      noWa: get(row, "noWa"),
-      domisili: get(row, "domisili"),
-      posisi: get(row, "posisi"),
-      posisiAsli: get(row, "posisi"),
-      pengalamanSablon: get(row, "pengalamanSablon"),
-      tempatTanggalLahir: get(row, "tempatTanggalLahir"),
-      usia: parseUsia(get(row, "usia")),
-      usiaAsli: get(row, "usia"),
-      simC: get(row, "simC"),
-      kerjaTerakhir: get(row, "kerjaTerakhir"),
-      sebabKeluar: get(row, "sebabKeluar"),
-      gaji: get(row, "gaji"),
-      cvLink: get(row, "cvLink"),
-      jobdesk: get(row, "jobdesk"),
-      source: get(row, "source") || "Google Form",
-      formScore: Number.isFinite(score) ? score : null,
-      aiScore: Number.isFinite(score) ? score : null,
-      aiRecommendation: get(row, "aiRecommendation"),
-      aiNotes: get(row, "aiNotes"),
-    };
     const existing = await db.select().from(schema.applicants);
     const hit = existing.find((f) => f.id === id);
     if (hit) {
       // Koreksi di Sheet ikut mengubah database — tapi status hasil
-      // keputusan HRD di aplikasi TIDAK ditimpa oleh Sheet, dan field
-      // yang sudah dikoreksi berlog di aplikasi (standar pembalikan)
-      // juga tidak ditimpa diam-diam: koreksi aplikasi adalah sumber
-      // kebenaran field itu sampai koreksinya dibatalkan.
-      const { status: _sheetStatus, ...rest } = values as typeof values & { status?: string };
-      void _sheetStatus;
+      // keputusan HRD di aplikasi TIDAK ditimpa oleh Sheet, field
+      // yang kolomnya tidak ada di Sheet tidak dihapus (audit
+      // 2026-12-31), dan field yang sudah dikoreksi berlog di
+      // aplikasi (standar pembalikan) juga tidak ditimpa diam-diam:
+      // koreksi aplikasi adalah sumber kebenaran field itu sampai
+      // koreksinya dibatalkan.
       const corrected = await correctedFields(id);
-      const merged: Record<string, unknown> = { ...rest, status: hit.status };
+      const merged: Record<string, unknown> = { ...fields, status: hit.status };
       for (const key of corrected) {
         merged[key] = (hit as Record<string, unknown>)[key];
       }
@@ -212,7 +266,34 @@ export async function syncFromSheet(): Promise<SyncResult> {
         .where(eq(schema.applicants.id, id));
       updated++;
     } else {
-      await db.insert(schema.applicants).values({ ...values, status: "baru" });
+      await db.insert(schema.applicants).values({
+        id,
+        campaignId: "CMP-202611-001",
+        timestamp: "",
+        email: "",
+        nama: "",
+        noWa: "",
+        domisili: "",
+        posisi: "",
+        posisiAsli: "",
+        pengalamanSablon: "",
+        tempatTanggalLahir: "",
+        usia: null,
+        usiaAsli: "",
+        simC: "",
+        kerjaTerakhir: "",
+        sebabKeluar: "",
+        gaji: "",
+        cvLink: "",
+        jobdesk: "",
+        source: "Google Form",
+        formScore: null,
+        aiScore: null,
+        aiRecommendation: "",
+        aiNotes: "",
+        ...fields,
+        status: "baru",
+      });
       inserted++;
     }
   }

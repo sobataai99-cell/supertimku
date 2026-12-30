@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { loadApplicants, stageIndexOf } from "@/lib/data";
+import { loadApplicants, loadWaTestExisting, stageIndexOf } from "@/lib/data";
 import ScreeningClient from "@/components/ScreeningClient";
 
 export default async function ScreeningPage() {
@@ -22,6 +22,7 @@ export default async function ScreeningPage() {
   // Pelamar Gugur TIDAK BOLEH masuk antrean, walau skor Form-nya >= 80
   // (temuan evaluasi: Trifano yang Gugur tampil sebagai kandidat pertama).
   const queue = applicants.filter((a) => ["layak", "tes_wa", "wawancara"].includes(a.status));
+  const existingWa = await loadWaTestExisting();
   const progress: Record<string, number> = {};
   for (const a of queue) progress[a.id] = stageIndexOf(a.status);
 
@@ -36,7 +37,7 @@ export default async function ScreeningPage() {
           Antrean ini hanya berisi kandidat yang statusnya Layak, Tes WA, atau Wawancara — yang sudah Gugur tidak tampil.
         </p>
       </div>
-      <ScreeningClient queue={queue} progress={progress} dbConnected={source === "db"} />
+      <ScreeningClient queue={queue} progress={progress} existingWa={existingWa} dbConnected={source === "db"} />
     </div>
   );
 }

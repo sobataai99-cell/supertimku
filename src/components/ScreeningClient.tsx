@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import type { Applicant } from "@/lib/data";
 import { STAGES, WA_GREETING, waBusinessLink, waChatLink } from "@/lib/data";
 import { ScoreBadge, StatusBadge } from "@/components/ui";
 import { saveWaTest } from "@/app/actions";
+import type { WaTestData } from "@/lib/wa-test";
 
 const WA_TESTS = [
   { id: "motivasi", label: "Motivasi & komitmen bekerja (1–5)" },
@@ -20,29 +21,37 @@ const WA_TEMPLATE = `${WA_GREETING} Terima kasih sudah melamar di Inpack Solutio
 export default function ScreeningClient({
   queue,
   progress,
+  existingWa = {},
   dbConnected,
 }: {
   queue: Applicant[];
   progress: Record<string, number>;
+  /** Hasil Tes WA yang sudah tersimpan per pelamar — form diisi kembali
+   *  dari sini, bukan dikosongkan (audit isian mati 2026-12-31). */
+  existingWa?: Record<string, WaTestData>;
   dbConnected: boolean;
 }) {
+  const [savedWa, setSavedWa] = useState<Record<string, WaTestData>>(existingWa);
+  const first = queue[0] ? savedWa[queue[0].id] : undefined;
   const [selectedId, setSelectedId] = useState(queue[0]?.id ?? "");
-  const [checks, setChecks] = useState<Record<string, boolean>>({});
-  const [scores, setScores] = useState<Record<string, string>>({});
-  const [note, setNote] = useState("");
+  const [checks, setChecks] = useState<Record<string, boolean>>(first?.checks ?? {});
+  const [scores, setScores] = useState<Record<string, string>>(first?.scores ?? {});
+  const [note, setNote] = useState(first?.note ?? "");
   const [saved, setSaved] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   const selected = queue.find((a) => a.id === selectedId) ?? queue[0];
 
-  useEffect(() => {
-    setChecks({});
-    setScores({});
-    setNote("");
+  function selectApplicant(id: string) {
+    setSelectedId(id);
+    const prev = savedWa[id];
+    setChecks(prev?.checks ?? {});
+    setScores(prev?.scores ?? {});
+    setNote(prev?.note ?? "");
     setSaved("");
     setError("");
-  }, [selectedId]);
+  }
 
   if (!selected) {
     return (
@@ -72,6 +81,7 @@ export default function ScreeningClient({
     const res = await saveWaTest(selected.id, { checks, scores, note, avg: avgScore });
     setBusy(false);
     if (res.ok) {
+      setSavedWa((m) => ({ ...m, [selected.id]: { checks, scores, note } }));
       setSaved(`Hasil Tes WA ${selected.nama} tersimpan di database (rata-rata ${avgScore}/5, skala 1–5), terlihat di semua perangkat. Lanjutkan ke Wawancara dari halaman detail pelamar.`);
       return;
     }
@@ -86,7 +96,7 @@ export default function ScreeningClient({
           <button
             key={a.id}
             type="button"
-            onClick={() => setSelectedId(a.id)}
+            onClick={() => selectApplicant(a.id)}
             className={`w-full rounded-2xl border p-4 text-left shadow-sm ${a.id === selected.id ? "border-blue-800 bg-white" : "border-line bg-white/70"}`}
           >
             <span className="flex items-center justify-between gap-2">

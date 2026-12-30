@@ -15,6 +15,7 @@ import {
   verifyPin,
 } from "@/lib/auth";
 import type { ApplicantStatus } from "@/lib/data";
+import { formatWaTestDetail, WA_TEST_IDS } from "@/lib/wa-test";
 import {
   correctionDiff,
   legacySnapshot,
@@ -416,7 +417,9 @@ export async function saveWaTest(
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Belum login." };
   }
-  const filled = Object.entries(input.scores).filter(([, v]) => v !== "");
+  const filled = Object.entries(input.scores).filter(
+    ([k, v]) => v !== "" && (WA_TEST_IDS as readonly string[]).includes(k),
+  );
   if (filled.length === 0) {
     return { ok: false, error: "Tes WA masih kosong — isi minimal satu skor (1–5) sebelum menyimpan." };
   }
@@ -429,13 +432,13 @@ export async function saveWaTest(
   try {
     const actor = await actorName();
     const snapshot = await captureSnapshot(applicantId);
-    const detail = [
-      `Rata-rata ${avg.toFixed(1)}/5`,
-      ...filled.map(([k, v]) => `${k}: ${v}`),
-      input.note,
-    ]
-      .filter(Boolean)
-      .join(" | ");
+    // Checkbox per item ikut tersimpan (audit 2026-12-31: sebelumnya
+    // checks dikirim UI tetapi dibuang server — isian mati). Format
+    // detail bisa diurai kembali untuk mengisi form Screening.
+    const detail = formatWaTestDetail(
+      { checks: input.checks, scores: input.scores, note: input.note },
+      avg,
+    );
     await recordStep(applicantId, "tes_wa", "selesai", avgRounded, detail);
     await logActivity(
       applicantId,
